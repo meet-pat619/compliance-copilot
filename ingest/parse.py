@@ -4,6 +4,7 @@
 import collections, re
 import pymupdf
 import pdfplumber
+import json, csv
 
 DEVANAGARI = re.compile(r"[\u0900-\u097F\ufffd]")      # Hindi letterhead / garbage
 PAGE_NO = re.compile(r"^(page\s*)?\d{1,3}(\s*of\s*\d+)?$", re.I)
@@ -64,9 +65,55 @@ def prose_without_tables(path, page_index, table_bboxes):
     return "".join(b[4] for b in blocks
                    if not any(inside(b, bb) for bb in table_bboxes))
 
-if __name__ == "__main__":
-    path = "data/raw/cb-kcc-scheme-2026.pdf"
+DOTS = re.compile(r"\.{5,}")
+
+def is_toc(text):
+    """A table-of-contents page has many dot-leader lines ('Chapter I ..... 2')."""
+    lines = [l for l in text.splitlines() if l.strip()]
+    return sum(bool(DOTS.search(l)) for l in lines) >= 5
+
+def page_items(page, tables_on_page, junk):
+    """Text blocks and tables for one page, in reading order."""
+    bboxes = [bb for bb, _ in tables_on_page]
+    items = []                                   # (y_position, kind, content)
+    for b in page.get_text("blocks"):
+        if b[6] != 0:                            # 0 = text block, 1 = image
+            continue
+        if any(inside(b, bb) for bb in bboxes):
+            continue
+        text = clean_page(b[4], junk)
+        if text:
+            items.append((b[1], "text", text))
+    for bb, md in tables_on_page:
+        items.append((bb[1], "table", md))
+    items.sort(key=lambda x: x[0])
+    return [(kind, content) for _, kind, content in items]
+
+def parse_document(path):
     tables = extract_tables(path)
-    bboxes = [bb for bb, _ in tables[3]]          # page 4 = index 3
-    print("PROSE (table removed):\n", prose_without_tables(path, 3, bboxes)[:600])
-    print("\nTABLE:\n", tables[3][0][1][:400])
+    records, skipped = [], 0
+    with pymupdf.open(path) as doc:
+        pages = [p.get_text() for p in doc]
+        junk = find_repeated_lines(pages)
+        for i, page in enumerate(doc):
+            if is_toc(pages[i]):
+                skipped += 1
+                continue
+            for kind, content in page_items(page, tables.get(i, []), junk):
+                records.append({"page": i + 1, "type": kind, "text": content})
+    return records, skipped
+
+def main():
+    with open("data/manifest.csv", encoding="utf-8") as f:
+        meta = {r["filename"]: r for r in csv.DictReader(f)}
+    with open("data/parsed.jsonl", "w", encoding="utf-8") as out:
+        for name, m in sorted(meta.items()):
+            records, skipped = parse_document(f"data/raw/{name}")
+            for r in records:
+                r.update(filename=name, title=m["title"],
+                         category=m["category"], last_updated=m["last_updated"])
+                out.write(json.dumps(r, ensure_ascii=False) + "\n")
+            print(f"{name}: {len(records)} items, {skipped} TOC pages skipped")
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,191 @@
+# Decisions
+
+Design decisions for this project, each with the alternatives that were rejected
+and the trigger that would make it worth revisiting. Newest at the bottom.
+
+## Corpus: 30 RBI Master Directions, RBI only
+
+Alternatives: add SEBI Master Circulars; include RBI circulars alongside Master
+Directions; collect 60-100 documents instead of 30.
+
+Master Directions are consolidated and current, so each one is the authoritative
+statement on its subject; individual circulars are superseded over time and would
+put contradictory text in the index. One regulator keeps the vocabulary and
+document structure consistent, so parsing rules written for RBI layouts hold across
+the whole corpus. 30 documents is enough to make retrieval non-trivial (several
+near-identical texts, 238 tables, 1,587 chunks) without the parsing surface growing
+for its own sake. Of 34 files downloaded, 3 were byte-identical duplicates and 1 was
+the Weekly Statistical Supplement press release, which is two pages of figures and
+would match numeric questions it cannot answer.
+
+Revisit when: the eval set needs cross-regulator questions, or retrieval is already
+strong enough that a harder corpus is the next useful test.
+
+## Near-duplicate documents kept deliberately
+
+The Kisan Credit Card Directions exist in four versions (Commercial Banks, Small
+Finance Banks, Regional Rural Banks, Rural Co-operative Banks) with nearly identical
+text, and the Miscellaneous Supervisory Directions and Cybersecurity Framework
+likewise repeat across entity types.
+
+These were kept rather than deduplicated because they are the hardest retrieval case
+in the corpus: a question about one entity type must not return another's version.
+Any retrieval configuration that cannot separate them is not working, and the golden
+eval set will include questions that depend on exactly this.
+
+Revisit when: never, unless they prove to dominate the eval set and hide other
+failure modes.
+
+## Manifest as a hand-built CSV, source_url left blank
+
+Alternatives: derive metadata from the PDF text at query time; scrape RBI's listing
+pages for URLs.
+
+RBI filenames are random hash strings, so a citation needs a human-readable title and
+date from somewhere; the manifest supplies them, and `category` doubles as a filter at
+query time (restrict a search to Commercial Banks). Titles and "updated as on" dates
+were read from each PDF's first page, taking the latest date where several are listed.
+`source_url` is blank because a PDF records nothing about where it was downloaded from
+and RBI reorganises its links; citations work from title, date and page without it.
+
+Revisit when: citations need to be clickable. The fix is a scripted download that
+records each URL as it fetches, not a later scrape.
+
+## Parsing: PyMuPDF for prose, pdfplumber for tables
+
+Alternatives: either tool alone; a commercial document-parsing API.
+
+Compared on five PDFs chosen for variety (table-heavy, statistics-heavy, pure prose,
+short). PyMuPDF runs at about 0.1s per file against pdfplumber's 1-2.4s, roughly 15x
+faster, with cleaner reading order. Only pdfplumber detects tables and returns them as
+rows: 42 in the FEMA deposits PDF. Using one tool for both means either flattened tables
+(PyMuPDF) or slow, noisier prose (pdfplumber), so each is used for what it is good at.
+
+Revisit when: a document arrives as a scan rather than digital text. Neither tool does
+OCR, and both silently return almost nothing rather than failing loudly.
+
+## Header and footer removal by frequency, not by hard-coded strings
+
+Alternatives: hard-code each document's running header; strip by position (top and
+bottom N points of the page).
+
+A line appearing on at least half of a document's pages is treated as a header or
+footer, plus a regex for bare page numbers and for the Devanagari letterhead, which
+extracts as garbled characters. In the compliance-function PDF this found exactly one
+line, the running title. Hard-coding means 30 rules that break on the 31st document;
+stripping by position cuts real content from documents whose body text starts high on
+the page.
+
+Revisit when: a document carries its header on only the first few pages, which falls
+below the 50 percent threshold and survives into the chunks.
+
+## Table detection filtered to at least 2 rows and 2 columns
+
+pdfplumber over-detects: it reported 43 tables in the 32-page non-bank PSO cyber
+resilience PDF, 42 in the FEMA deposits PDF and 39 in the Commercial Banks KCC PDF.
+After the filter: 8, 17 and 34. The rejected ones are bordered headings and indented
+lists, which would otherwise become chunks of meaningless fragments in the index.
+
+Revisit when: a real single-row table matters, or a proper false-positive count is
+needed. The current filter was checked by eye on the highest-count files, not measured
+against a labelled sample.
+
+## Tables stored as Markdown, and their text removed from the prose
+
+Alternatives: keep tables as flattened text; store them as JSON rows.
+
+As Markdown, each value stays under its column header, so a model reading the chunk can
+tell that "Animal Husbandry" is an allied activity and not a purpose. Flattened text
+loses that: the same row extracts as "(ii) Fisheries & Rearing and capturing of fish"
+with the activity and purpose interleaved. Markdown is chosen over JSON because LLMs
+read Markdown tables reliably and it costs fewer tokens. The table's text is then cut out
+of the page prose so each fact is stored once and retrieval cannot return the same row
+twice, once as a fragment and once as a table.
+
+Revisit when: a table needs to be queried numerically rather than read, which would call
+for structured rows in their own store.
+
+## Page content sorted by vertical position
+
+Text blocks and tables are interleaved in reading order using each block's vertical
+position on the page, rather than appending all tables after all prose.
+
+Without it, a table is cut out of the prose and appended elsewhere, so the page reads
+"...an indicative list of which is provided in the table below:" followed immediately by
+the next clause, and the table it refers to sits out of context. Keeping reading order
+means the chunker can place a table with the sentence that introduces it.
+
+Revisit when: a document uses multi-column layout, where vertical position alone puts
+the right-hand column's text between lines of the left.
+
+## Table-of-contents pages dropped at 5 or more dot-leader lines
+
+A page with five or more lines containing a run of five or more dots is treated as a
+contents page and skipped: 1 page in most documents, 3 in the 50-page cybersecurity
+ones.
+
+A contents page is dense with chapter names and contains no rules, so for any question
+naming a chapter it outranks the chapter itself. The cost was measured: in the four
+shortest documents the dropped page is 21-25 percent of the text, which is why those
+files keep only 67-76 percent of their raw characters while the rest keep 81-102 percent.
+The per-file kept-text check confirmed the drop hits only contents pages.
+
+Revisit when: a document uses dot leaders inside its body, which would lose a real page.
+
+## Chunking: recursive, 1,000 characters with 150 overlap
+
+Alternatives: fixed-size chunks; one chunk per section heading; semantic chunking.
+
+Measured both on this corpus. Fixed-size cuts blindly: 73 percent of its chunks opened on
+a lowercase fragment ("nd expeditiously" is the word "and" sliced in half) and 92 percent
+ended without closing punctuation. Recursive splits on clause boundaries first, then
+sentences, then words, which suits RBI Directions because they are already numbered
+clauses (`6.`, `(a)`, `Chapter II`) that `join_lines` marks with a blank line. The result
+is 1,587 chunks against 1,459, with a smaller median (776 against 1,000 characters,
+because cutting on a boundary means stopping early), lowercase starts down to 9 percent
+and unpunctuated endings down to 19 percent. Heading-based chunking was rejected because
+section lengths in this corpus range from roughly 50 to 5,000 characters. Semantic
+chunking costs an embedding call per sentence to rediscover boundaries these documents
+state explicitly.
+
+Two refinements: overlap is applied only when the previous chunk was cut inside a clause,
+so a chunk that ended cleanly does not duplicate text; and a trailing heading is carried
+into the next chunk rather than left stranded at the end of the previous one.
+
+Revisit when: the eval harness runs. Chunk size and overlap are parameters to tune against
+recall@k and MRR, not settings to declare final. The boundary percentages above are proxies
+for quality, not measurements of it.
+
+## Oversized tables split by rows, with the header repeated
+
+A Markdown table over 1,500 characters is split between rows, and every piece repeats the
+header row.
+
+`bge-small-en-v1.5` reads about 512 tokens and silently ignores the rest, so the largest
+table (3,519 characters, roughly 900 tokens) would have had about 40 percent of its rows
+invisible to search with no error raised. Splitting mid-row would strand cells with no
+column names, hence the repeated header. After this, estimated token lengths across all
+1,587 chunks are median 194 and maximum 375, and none exceed the model's window.
+
+Revisit when: a table's header itself is multi-row, which this splitter treats as a single
+header line plus a first data row.
+
+## Embeddings: bge-small-en-v1.5, running locally
+
+Alternatives: bge-base-en-v1.5 (768 dimensions), OpenAI text-embedding-3-small (1536
+dimensions, API).
+
+Chosen because the eval stage needs cheap re-indexing. Four retrieval configurations
+(dense, BM25, hybrid, hybrid plus reranking) get compared against the golden set, and
+tuning chunk size or the query prefix means re-embedding all 1,587 chunks each time. Local
+and free means those experiments actually get run; a per-call cost means hesitating before
+each one, which produces worse tuning. Local also means the repository clones and runs with
+no API key for ingestion, and 384 dimensions keeps the pgvector index small and HNSW lookups
+fast.
+
+Trade-off accepted: bge-small scores a few points below bge-base on MTEB retrieval
+benchmarks. The cross-encoder reranker should recover most of that, and the eval harness
+will show whether it does.
+
+Revisit when: recall@10 plateaus below target and the reranker does not close the gap. Try
+bge-base before reaching for an API model.

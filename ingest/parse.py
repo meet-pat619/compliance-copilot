@@ -1,6 +1,3 @@
-""" The idea is that any line appearing on at least half the pages is a header or footer, 
- so we detect it automatically instead of hard-coding it. """
-
 import collections, re
 import pymupdf
 import pdfplumber

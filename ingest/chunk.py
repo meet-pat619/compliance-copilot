@@ -20,21 +20,28 @@ def load_segments(path="data/parsed.jsonl"):
                 segs.append({"kind": "text", "lines": [(r["page"], r["text"])], **meta})
     return docs
 
-def join_lines(lines):
-    """Lines -> one string with blank lines between clauses, plus [(offset, page)]."""
-    text, page_at = "", []
+def join_lines(lines, state=("", "")):
+    """Lines -> text, offset->page, offset->(chapter, section), and the final state."""
+    text, page_at, head_at = "", [], []
+    chapter, section = state
     for page, block in lines:
         for k, ln in enumerate(block.split("\n")):
             ln = " ".join(ln.split())
             if not ln:
                 continue
+            if is_heading(ln):
+                if CHAPTER.match(ln):
+                    chapter, section = ln, ""
+                elif SECTION.match(ln):
+                    section = ln
             if k == 0 and text and CLAUSE.match(ln):
-                text = text.rstrip(" ") + "\n\n"        # a new clause starts here
+                text = text.rstrip(" ") + "\n\n"
             elif text.endswith("- ") and ln[0].islower() and ln.split()[0] not in JOIN_WORDS:
-                text = text[:-1]                        # "group-" + "wide" -> "group-wide"
+                text = text[:-1]
             page_at.append((len(text), page))
+            head_at.append((len(text), chapter, section))
             text += ln + " "
-    return text, page_at
+    return text, page_at, head_at, (chapter, section)
 
 def page_of(offset, page_at):
     page = page_at[0][1]
@@ -44,20 +51,42 @@ def page_of(offset, page_at):
         page = p
     return page
 
-def fixed_chunks(seg, size=1000, overlap=150):
-    text, page_at = join_lines(seg["lines"])
+def heading_at(offset, head_at):
+    """The chapter and section in force at this character offset."""
+    chapter = section = ""
+    for off, ch, se in head_at:
+        if off > offset:
+            break
+        chapter, section = ch, se
+    return chapter, section
+
+def context_line(meta, chapter, section):
+    """One line of natural-language context, prepended before embedding."""
+    parts = [meta["title"]]
+    if chapter:
+        parts.append(chapter)
+    if section:
+        parts.append(section)
+    return " — ".join(parts)
+
+def fixed_chunks(seg, size=1000, overlap=150, state=("", "")):
+    text, page_at, head_at, state = join_lines(seg["lines"], state)
     meta = {k: seg[k] for k in META}
     out, i = [], 0
     while i < len(text):
         piece = text[i:i + size].strip()
         if piece:
-            out.append({**meta, "type": "text", "text": piece,
+            chapter, section = heading_at(i, head_at)
+            out.append({**meta, "type": "text",
+                        "chapter": chapter, "section": section,
+                        "text": piece,
+                        "embed_text": context_line(meta, chapter, section) + "\n\n" + piece,
                         "page": page_of(i, page_at),
                         "page_end": page_of(min(i + size, len(text)) - 1, page_at)})
         if i + size >= len(text):
             break
         i += size - overlap
-    return out
+    return out, state
 
 def is_heading(piece):
     """Short line with no closing punctuation: 'B. Applicability', 'Chapter II - ...'."""
@@ -65,6 +94,8 @@ def is_heading(piece):
     return 0 < len(t) < 100 and t[-1] not in '.:;)\u2019\u201d"'
 
 SEPARATORS = ["\n\n", ". ", " "]       # clause, sentence, word: tried in this order
+CHAPTER = re.compile(r"^Chapter\s+[IVXL]+\b")
+SECTION = re.compile(r"^[A-Z]\.\s+[A-Z]")
 
 def split_text(text, size, seps=SEPARATORS):
     """Cut at the biggest boundary that works; pieces always rejoin into `text`."""
@@ -102,23 +133,39 @@ def overlap_tail(prev, overlap):
     cut = tail.find(" ")
     return tail[cut + 1:] if cut != -1 else ""
 
-def recursive_chunks(seg, size=1000, overlap=150):
-    text, page_at = join_lines(seg["lines"])
+def recursive_chunks(seg, size=1000, overlap=150, state=("", "")):
+    text, page_at, head_at, state = join_lines(seg["lines"], state)
     meta = {k: seg[k] for k in META}
     out, start, prev, prev_raw = [], 0, "", ""
     for piece in split_text(text, size):
         body = piece.strip()
         if body:
-            # overlap only when the previous chunk was cut inside a clause
             cut_inside = prev and not prev_raw.endswith("\n\n")
             lead = overlap_tail(prev, overlap) if cut_inside else ""
             first = max(0, start + (len(piece) - len(piece.lstrip())))
-            out.append({**meta, "type": "text", "text": (lead + " " + body).strip(),
+            chapter, section = heading_at(first, head_at)
+            body_text = (lead + " " + body).strip()
+            out.append({**meta, "type": "text",
+                        "chapter": chapter, "section": section,
+                        "text": body_text,
+                        "embed_text": context_line(meta, chapter, section) + "\n\n" + body_text,
                         "page": page_of(first, page_at),
                         "page_end": page_of(start + len(piece) - 1, page_at)})
             prev, prev_raw = body, piece
         start += len(piece)
-    return out
+    return out, state
+
+def table_context(meta, md, page, chapter="", section=""):
+    """One line of natural-language context, prepended before embedding."""
+    header = md.split("\n", 1)[0]
+    cols = [c.strip() for c in header.strip("| ").split("|") if c.strip()]
+    parts = [meta["title"]]
+    if chapter:
+        parts.append(chapter)
+    if section:
+        parts.append(section)
+    line = " — ".join(parts) + f" — table on page {page}"
+    return line + (", columns: " + ", ".join(cols) if cols else "")
 
 def split_table(md, size=1500):
     """Cut a big Markdown table by rows; every piece repeats the header."""
@@ -137,15 +184,24 @@ def split_table(md, size=1500):
     return out
 
 def chunk_document(segs, method="recursive"):
-    chunks = []
+    chunks, state = [], ("", "")
     for seg in segs:
+        meta = {k: seg[k] for k in META}
         if seg["kind"] == "table":
-            meta = {k: seg[k] for k in META}
+            chapter, section = state          # a table inherits the heading in force
             for piece in split_table(seg["text"]):
-                chunks.append({**meta, "type": "table", "text": piece,
+                chunks.append({**meta, "type": "table",
+                               "chapter": chapter, "section": section,
+                               "text": piece,
+                               "embed_text": table_context(meta, piece, seg["page"],
+                                                           chapter, section) + "\n\n" + piece,
                                "page": seg["page"], "page_end": seg["page"]})
+        elif method == "recursive":
+            new, state = recursive_chunks(seg, state=state)
+            chunks.extend(new)
         else:
-            chunks.extend(recursive_chunks(seg) if method == "recursive" else fixed_chunks(seg))
+            new, state = fixed_chunks(seg, state=state)
+            chunks.extend(new)
     return chunks
 
 def report(name, chunks):

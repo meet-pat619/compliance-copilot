@@ -1,4 +1,4 @@
-# Baseline prediction, dense retrieval, 17 Dec 2026
+# Baseline prediction, dense retrieval
 
 Written before running the harness.
 

@@ -209,9 +209,14 @@ Heading state was initially reset per segment and so was lost after every table:
 percent of chunks carried a chapter. Carrying it across segments raised that to 56
 percent and gave tables their chapter and section too.
 
-Revisit when: the harness can measure the title prefix against the entity questions it
-should help and the identifier questions it appears to hurt. Dropping the title while
-keeping chapter and section is the first experiment to run.
+Resolved by the baseline run. Entity questions score recall@5 of 1.00 and MRR 0.69, and
+every entity question's answer document carries the institution type in its title, which
+sits in the prefix. The title is doing the cross-document disambiguation. The earlier
+conclusion that the prefix was a no-op came from three queries that all needed
+within-document discrimination, where it genuinely does nothing. Keep the title.
+
+Revisit when: an experiment indexing bare `text` rather than `embed_text` shows the
+prefix costing more elsewhere than it earns on entity questions.
 
 ## Evaluation: a 50-question golden set, ground truth by (filename, page)
 
@@ -236,7 +241,37 @@ identifier 8, entity 8, numeric 7, table 7, spanning 5, unanswerable 5. Entity q
 name an institution type and count the three sibling documents as misses. One spanning
 question covers the KCC purpose list severed by its own table, a case known to fail
 today, kept as a regression test. Unanswerable questions carry an empty answers list,
-are excluded from recall and MRR, and test refusal at the generation stage.
+are excluded from recall and MRR, and test refusal at the generation stage. Known flaw, found by the baseline: the identifier questions are phrased as "under which
+law is X issued", which a document's preamble answers almost verbatim. They score 0.75
+recall@5 and 0.75 MRR, but they are not testing what the category claims. The failure
+that motivated the category was a bare lookup, "Section 35A of the Banking Regulation
+Act", with no document named and no question structure. Bare-reference questions need
+adding before this row means anything.
 
 Revisit when: a failure mode appears that no category covers, or a category saturates at
 100 percent and stops discriminating between configurations.
+
+## Eval harness: recall@k and MRR, per category, retrievers as callables
+
+Alternatives: a single aggregate score; precision@k; an LLM grading answers.
+
+Both metrics, because they answer different questions. recall@k says whether a correct
+passage reached the top k at all, which is what gates the generation stage. MRR says how
+high it landed, which is what a reranker moves. A system that finds the answer at rank 5
+every time scores recall@5 of 1.00 and MRR of 0.20; one that finds it at rank 1 half the
+time scores 0.50 and 0.50. Precision@k was rejected because most questions here have one
+or two correct passages, so precision is capped by k and mostly measures k.
+
+Reported per category, never as one number. The baseline aggregate of 0.71 decomposes
+into entity at 1.00 and vocabulary at 0.60, which point at opposite work.
+
+A retriever is any function (query, k) -> ranked chunks, registered in a dict. Dense,
+BM25, rank fusion and reranking are then a few lines each and the comparison table comes
+free. Hardcoding numpy into the harness would mean rewriting it for every retrieval
+change.
+
+Per-question ranks are written to evals/results-<name>.json so a later run can be diffed
+question by question rather than only compared on aggregates.
+
+Revisit when: the generation stage exists. Faithfulness and citation accuracy are not
+measurable by either of these.

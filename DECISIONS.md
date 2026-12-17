@@ -189,3 +189,54 @@ will show whether it does.
 
 Revisit when: recall@10 plateaus below target and the reranker does not close the gap. Try
 bge-base before reaching for an API model.
+
+## Chunk context prepended before embedding, kept separate from the body
+
+Alternatives: prepend it to the chunk text itself; embed the bare body.
+
+Each chunk carries `embed_text` (title, chapter, section, and for tables the page and
+column names, then the body) alongside `text`, which stays clean for display and
+citation. Keeping them separate makes the prefix switchable for experiments, and keeps
+the boundary metrics measuring the body rather than the prefix.
+
+Mixed result when measured on three queries. Tables appeared in results for the first
+time, because the table prefix adds information that varies per chunk. The title prefix
+changed no ranking: it is identical across every chunk of a document, so it cannot
+separate two chunks within one. Statutory-reference queries got worse, from four of five
+correct hits down to one, because the title is itself statutory-sounding boilerplate.
+
+Heading state was initially reset per segment and so was lost after every table: only 36
+percent of chunks carried a chapter. Carrying it across segments raised that to 56
+percent and gave tables their chapter and section too.
+
+Revisit when: the harness can measure the title prefix against the entity questions it
+should help and the identifier questions it appears to hurt. Dropping the title while
+keeping chapter and section is the first experiment to run.
+
+## Evaluation: a 50-question golden set, ground truth by (filename, page)
+
+Alternatives: judge retrieval by reading results; LLM-as-judge; a public benchmark.
+
+Built because inspection failed twice in a row. One change degraded statutory-reference
+queries from four of five hits to one and was caught by accident; the next was
+mechanically correct and changed nothing at all. A regression in a query nobody is
+watching is invisible by definition.
+
+Ground truth is (filename, page), not a chunk index, so the set survives re-chunking,
+and chunk size and overlap are still to be tuned. A hit counts when a retrieved chunk's
+filename matches and its page..page_end range covers the answer page.
+`evals/check_golden.py` verifies every referenced file and page exists.
+
+Questions are written in a user's words and then matched to the passage that answers
+them, never written from a passage, which would mirror its vocabulary and measure
+lexical overlap instead of retrieval.
+
+Fifty questions across seven failure modes, not fifty of one kind: vocabulary 10,
+identifier 8, entity 8, numeric 7, table 7, spanning 5, unanswerable 5. Entity questions
+name an institution type and count the three sibling documents as misses. One spanning
+question covers the KCC purpose list severed by its own table, a case known to fail
+today, kept as a regression test. Unanswerable questions carry an empty answers list,
+are excluded from recall and MRR, and test refusal at the generation stage.
+
+Revisit when: a failure mode appears that no category covers, or a category saturates at
+100 percent and stops discriminating between configurations.

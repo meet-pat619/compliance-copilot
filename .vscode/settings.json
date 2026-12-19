@@ -1,0 +1,9 @@
+{
+  "python.analysis.extraPaths": ["app", "evals", "ingest"],
+  "python.analysis.typeCheckingMode": "basic",
+  "python.terminal.activateEnvironment": true,
+  "files.exclude": {
+    "**/__pycache__": true,
+    "**/.DS_Store": true
+  }
+}

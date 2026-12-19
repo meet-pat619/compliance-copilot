@@ -63,18 +63,28 @@ def make_bm25(chunks, field="embed_text"):
         return [chunks[i] for i in np.argsort(-scores)[:k]]
     return search
 
-def make_rrf(searches, k_rrf=60, depths=None, weights=None):
-    """Reciprocal rank fusion. depths and weights are per-retriever."""
-    depths = depths or [50] * len(searches)
-    weights = weights or [1.0] * len(searches)
+def make_union(searches, depths):
+    """Candidate generation for a reranker: gather, dedupe, don't rank."""
     def search(query, k):
-        fused, seen = collections.defaultdict(float), {}
-        for s, d, w in zip(searches, depths, weights):
-            for rank, c in enumerate(s(query, d), 1):
-                fused[c["idx"]] += w / (k_rrf + rank)
-                seen[c["idx"]] = c
-        return [seen[i] for i in sorted(fused, key=lambda i: -fused[i])[:k]]
+        seen = {}
+        for s, d in zip(searches, depths):
+            for c in s(query, d):
+                seen.setdefault(c["idx"], c)
+        return list(seen.values())[:k]
     return search
+
+# def make_rrf(searches, k_rrf=60, depths=None, weights=None):
+#     """Reciprocal rank fusion. depths and weights are per-retriever."""
+#     depths = depths or [50] * len(searches)
+#     weights = weights or [1.0] * len(searches)
+#     def search(query, k):
+#         fused, seen = collections.defaultdict(float), {}
+#         for s, d, w in zip(searches, depths, weights):
+#             for rank, c in enumerate(s(query, d), 1):
+#                 fused[c["idx"]] += w / (k_rrf + rank)
+#                 seen[c["idx"]] = c
+#         return [seen[i] for i in sorted(fused, key=lambda i: -fused[i])[:k]]
+#     return search
 
 # def make_rrf(searches, k_rrf=60, depth=50):
 #     """Reciprocal rank fusion. Scores are discarded; only positions count, so
@@ -92,9 +102,15 @@ def make_rrf(searches, k_rrf=60, depths=None, weights=None):
 # ------------------------------------------------------------- scoring
 
 def is_hit(chunk, answers):
-    return any(chunk["filename"] == a["filename"]
-               and chunk["page"] <= a["page"] <= chunk["page_end"]
-               for a in answers)
+    for a in answers:
+        if chunk["filename"] != a["filename"]:
+            continue
+        if not chunk["page"] <= a["page"] <= chunk["page_end"]:
+            continue
+        if "contains" in a and a["contains"].lower() not in chunk["text"].lower():
+            continue
+        return True
+    return False
 
 
 def first_hit_rank(results, answers):
@@ -169,12 +185,14 @@ if __name__ == "__main__":
     # and once reranking is applied, reranking the dense pool and the fused pool give
     # identical metrics on all 45 questions (reproduced with two rerankers).
     # See evals/results-bm25.json and evals/results-hybrid*.json.
-    #   bm25 = make_bm25(chunks)
-    #   hybrid_w = make_rrf([dense, bm25], weights=[3, 1])
+    bm25 = make_bm25(chunks)
+    # hybrid_w = make_rrf([dense, bm25], weights=[3, 1])
 
+    union = make_union([dense, bm25], [50, 20])
     retrievers = {
         "dense": dense,
-        "rerank-dense": make_reranker(dense, reranker),
+        "rerank-dense": make_reranker(dense, reranker, depth=50),
+        "rerank-union": make_reranker(union, reranker, depth=70),
     }
 
     summary = {}

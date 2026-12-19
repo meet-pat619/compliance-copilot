@@ -17,17 +17,17 @@
  {
   "id": "q004",
   "category": "numeric",
-  "rank": 12
+  "rank": null
  },
  {
   "id": "q005",
   "category": "numeric",
-  "rank": 10
+  "rank": 26
  },
  {
   "id": "q006",
   "category": "table",
-  "rank": 46
+  "rank": null
  },
  {
   "id": "q007",
@@ -117,7 +117,7 @@
  {
   "id": "q025",
   "category": "entity",
-  "rank": 2
+  "rank": 3
  },
  {
   "id": "q026",
@@ -127,12 +127,12 @@
  {
   "id": "q027",
   "category": "entity",
-  "rank": 2
+  "rank": 47
  },
  {
   "id": "q028",
   "category": "entity",
-  "rank": 3
+  "rank": null
  },
  {
   "id": "q029",
@@ -152,7 +152,7 @@
  {
   "id": "q032",
   "category": "table",
-  "rank": 2
+  "rank": 11
  },
  {
   "id": "q033",
@@ -162,12 +162,12 @@
  {
   "id": "q034",
   "category": "table",
-  "rank": 2
+  "rank": 6
  },
  {
   "id": "q035",
   "category": "table",
-  "rank": 5
+  "rank": 16
  },
  {
   "id": "q036",
@@ -177,7 +177,7 @@
  {
   "id": "q037",
   "category": "table",
-  "rank": 3
+  "rank": 8
  },
  {
   "id": "q038",
@@ -187,7 +187,7 @@
  {
   "id": "q039",
   "category": "numeric",
-  "rank": 1
+  "rank": 2
  },
  {
   "id": "q040",
@@ -197,7 +197,7 @@
  {
   "id": "q041",
   "category": "numeric",
-  "rank": 6
+  "rank": 15
  },
  {
   "id": "q042",

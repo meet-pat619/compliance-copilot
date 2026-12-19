@@ -1,0 +1,227 @@
+[
+ {
+  "id": "q001",
+  "category": "vocabulary",
+  "rank": 2
+ },
+ {
+  "id": "q002",
+  "category": "vocabulary",
+  "rank": 1
+ },
+ {
+  "id": "q003",
+  "category": "numeric",
+  "rank": 1
+ },
+ {
+  "id": "q004",
+  "category": "numeric",
+  "rank": null
+ },
+ {
+  "id": "q005",
+  "category": "numeric",
+  "rank": 23
+ },
+ {
+  "id": "q006",
+  "category": "table",
+  "rank": 2
+ },
+ {
+  "id": "q007",
+  "category": "identifier",
+  "rank": 1
+ },
+ {
+  "id": "q008",
+  "category": "entity",
+  "rank": 1
+ },
+ {
+  "id": "q009",
+  "category": "vocabulary",
+  "rank": null
+ },
+ {
+  "id": "q011",
+  "category": "vocabulary",
+  "rank": 2
+ },
+ {
+  "id": "q012",
+  "category": "vocabulary",
+  "rank": 1
+ },
+ {
+  "id": "q013",
+  "category": "vocabulary",
+  "rank": 1
+ },
+ {
+  "id": "q014",
+  "category": "vocabulary",
+  "rank": 15
+ },
+ {
+  "id": "q015",
+  "category": "vocabulary",
+  "rank": 3
+ },
+ {
+  "id": "q016",
+  "category": "vocabulary",
+  "rank": 1
+ },
+ {
+  "id": "q017",
+  "category": "vocabulary",
+  "rank": 8
+ },
+ {
+  "id": "q018",
+  "category": "identifier",
+  "rank": 1
+ },
+ {
+  "id": "q019",
+  "category": "identifier",
+  "rank": 1
+ },
+ {
+  "id": "q020",
+  "category": "identifier",
+  "rank": 1
+ },
+ {
+  "id": "q021",
+  "category": "identifier",
+  "rank": 9
+ },
+ {
+  "id": "q022",
+  "category": "identifier",
+  "rank": 1
+ },
+ {
+  "id": "q023",
+  "category": "identifier",
+  "rank": 1
+ },
+ {
+  "id": "q024",
+  "category": "identifier",
+  "rank": 26
+ },
+ {
+  "id": "q025",
+  "category": "entity",
+  "rank": 6
+ },
+ {
+  "id": "q026",
+  "category": "entity",
+  "rank": 1
+ },
+ {
+  "id": "q027",
+  "category": "entity",
+  "rank": 8
+ },
+ {
+  "id": "q028",
+  "category": "entity",
+  "rank": null
+ },
+ {
+  "id": "q029",
+  "category": "entity",
+  "rank": 2
+ },
+ {
+  "id": "q030",
+  "category": "entity",
+  "rank": 1
+ },
+ {
+  "id": "q031",
+  "category": "entity",
+  "rank": 1
+ },
+ {
+  "id": "q032",
+  "category": "table",
+  "rank": 2
+ },
+ {
+  "id": "q033",
+  "category": "table",
+  "rank": 25
+ },
+ {
+  "id": "q034",
+  "category": "table",
+  "rank": 8
+ },
+ {
+  "id": "q035",
+  "category": "table",
+  "rank": 23
+ },
+ {
+  "id": "q036",
+  "category": "table",
+  "rank": 22
+ },
+ {
+  "id": "q037",
+  "category": "table",
+  "rank": 11
+ },
+ {
+  "id": "q038",
+  "category": "numeric",
+  "rank": 1
+ },
+ {
+  "id": "q039",
+  "category": "numeric",
+  "rank": 1
+ },
+ {
+  "id": "q040",
+  "category": "numeric",
+  "rank": 4
+ },
+ {
+  "id": "q041",
+  "category": "numeric",
+  "rank": 1
+ },
+ {
+  "id": "q042",
+  "category": "spanning",
+  "rank": 8
+ },
+ {
+  "id": "q043",
+  "category": "spanning",
+  "rank": 1
+ },
+ {
+  "id": "q044",
+  "category": "spanning",
+  "rank": 1
+ },
+ {
+  "id": "q045",
+  "category": "spanning",
+  "rank": 1
+ },
+ {
+  "id": "q046",
+  "category": "spanning",
+  "rank": 3
+ }
+]

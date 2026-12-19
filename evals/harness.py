@@ -1,26 +1,100 @@
-import json, collections
+"""Retrieval evaluation harness.
+
+Runs every registered retriever over the golden question set and reports
+recall@k and MRR, per category. A retriever is any function
+(query, k) -> list of chunks, best first.
+
+Usage: python evals/harness.py
+"""
+
+import collections
+import json
+import re
+
 import numpy as np
+from rank_bm25 import BM25Okapi
 from sentence_transformers import SentenceTransformer
 
 MODEL = "BAAI/bge-small-en-v1.5"
 
+
+# ---------------------------------------------------------------- data
+
 def load():
     chunks = [json.loads(l) for l in open("data/chunks.jsonl", encoding="utf-8")]
+    for i, c in enumerate(chunks):
+        c["idx"] = i                       # identity, so fusion can dedupe
     vectors = np.load("data/embeddings.npy")
     golden = [json.loads(l) for l in open("evals/golden.jsonl", encoding="utf-8")]
     return chunks, vectors, golden
 
+
+# ---------------------------------------------------------- retrievers
+
 def make_dense(model, vectors, chunks):
-    """A retriever is any function (query, k) -> list of chunks, best first."""
+    """Cosine similarity. Vectors are unit length, so this is a dot product."""
     def search(query, k):
         q = model.encode([query], normalize_embeddings=True)[0]
         return [chunks[i] for i in np.argsort(-(vectors @ q))[:k]]
     return search
 
+
+WORD = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+
+def tokenize(text):
+    """Lowercase word tokens. A hyphenated form emits both the joined version
+    and its parts, so 'Section 35-A' and 'Section 35A' share the token '35a'."""
+    out = []
+    for t in WORD.findall(text.lower()):
+        if "-" in t:
+            out.append(t.replace("-", ""))
+            out.extend(t.split("-"))
+        else:
+            out.append(t)
+    return out
+
+
+def make_bm25(chunks, field="embed_text"):
+    """Keyword scoring: term frequency, inverse document frequency, length norm."""
+    bm = BM25Okapi([tokenize(c.get(field, c["text"])) for c in chunks])
+    def search(query, k):
+        scores = bm.get_scores(tokenize(query))
+        return [chunks[i] for i in np.argsort(-scores)[:k]]
+    return search
+
+def make_rrf(searches, k_rrf=60, depths=None, weights=None):
+    """Reciprocal rank fusion. depths and weights are per-retriever."""
+    depths = depths or [50] * len(searches)
+    weights = weights or [1.0] * len(searches)
+    def search(query, k):
+        fused, seen = collections.defaultdict(float), {}
+        for s, d, w in zip(searches, depths, weights):
+            for rank, c in enumerate(s(query, d), 1):
+                fused[c["idx"]] += w / (k_rrf + rank)
+                seen[c["idx"]] = c
+        return [seen[i] for i in sorted(fused, key=lambda i: -fused[i])[:k]]
+    return search
+
+# def make_rrf(searches, k_rrf=60, depth=50):
+#     """Reciprocal rank fusion. Scores are discarded; only positions count, so
+#     agreement between retrievers beats confidence within one."""
+#     def search(query, k):
+#         fused, seen = collections.defaultdict(float), {}
+#         for s in searches:
+#             for rank, c in enumerate(s(query, depth), 1):
+#                 fused[c["idx"]] += 1.0 / (k_rrf + rank)
+#                 seen[c["idx"]] = c
+#         return [seen[i] for i in sorted(fused, key=lambda i: -fused[i])[:k]]
+#     return search
+
+
+# ------------------------------------------------------------- scoring
+
 def is_hit(chunk, answers):
     return any(chunk["filename"] == a["filename"]
                and chunk["page"] <= a["page"] <= chunk["page_end"]
                for a in answers)
+
 
 def first_hit_rank(results, answers):
     """1-based rank of the first correct result, or None."""
@@ -29,20 +103,23 @@ def first_hit_rank(results, answers):
             return i
     return None
 
+
 def evaluate(search, golden, k=10):
     rows = []
     for q in golden:
         if q["category"] == "unanswerable":
-            continue                      # no correct passage exists; scored at generation
+            continue                       # no correct passage; scored at generation
         results = search(q["question"], k)
         rows.append({"id": q["id"], "category": q["category"],
                      "rank": first_hit_rank(results, q["answers"])})
     return rows
 
+
 def report(name, rows, ks=(5, 10)):
     def stats(subset):
         n = len(subset)
-        s = {f"r@{k}": sum(1 for r in subset if r["rank"] and r["rank"] <= k) / n for k in ks}
+        s = {f"r@{k}": sum(1 for r in subset if r["rank"] and r["rank"] <= k) / n
+             for k in ks}
         s["mrr"] = sum(1 / r["rank"] for r in subset if r["rank"]) / n
         s["n"] = n
         return s
@@ -52,7 +129,8 @@ def report(name, rows, ks=(5, 10)):
         by[r["category"]].append(r)
 
     print(f"\n=== {name} ===")
-    print(f"{'category':12} {'n':>3} " + " ".join(f"{'r@'+str(k):>6}" for k in ks) + f" {'mrr':>6}")
+    print(f"{'category':12} {'n':>3} " + " ".join(f"{'r@'+str(k):>6}" for k in ks)
+          + f" {'mrr':>6}")
     for cat in sorted(by):
         s = stats(by[cat])
         print(f"{cat:12} {s['n']:3} " + " ".join(f"{s['r@'+str(k)]:6.2f}" for k in ks)
@@ -66,14 +144,37 @@ def report(name, rows, ks=(5, 10)):
         print(f"not found in top {max(ks)}: {', '.join(missed)}")
     return s
 
+
+# ---------------------------------------------------------------- main
+
 if __name__ == "__main__":
     chunks, vectors, golden = load()
     model = SentenceTransformer(MODEL)
 
-    retrievers = {"dense": make_dense(model, vectors, chunks)}
+    dense = make_dense(model, vectors, chunks)
+    bm25 = make_bm25(chunks)
+    retrievers = {
+        "dense": dense,
+        "bm25": bm25,
+        "hybrid": make_rrf([dense, bm25]),
+        "hybrid-shallow": make_rrf([dense, bm25], depths=[50, 10]),
+        "hybrid-weighted": make_rrf([dense, bm25], weights=[3, 1]),
+        "hybrid-both": make_rrf([dense, bm25], depths=[50, 10], weights=[3, 1]),
+    }
+    # retrievers = {
+    #     "dense": dense,
+    #     "bm25": bm25,
+    #     "hybrid": make_rrf([dense, bm25]),
+    # }
 
+    summary = {}
     for name, search in retrievers.items():
         rows = evaluate(search, golden)
-        report(name, rows)
+        summary[name] = report(name, rows)
         with open(f"evals/results-{name}.json", "w", encoding="utf-8") as f:
             json.dump(rows, f, indent=1)
+
+    print("\n=== comparison, ALL categories ===")
+    print(f"{'retriever':10} {'r@5':>6} {'r@10':>6} {'mrr':>6}")
+    for name, s in summary.items():
+        print(f"{name:10} {s['r@5']:6.2f} {s['r@10']:6.2f} {s['mrr']:6.2f}")

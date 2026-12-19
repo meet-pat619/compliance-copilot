@@ -262,8 +262,8 @@ every time scores recall@5 of 1.00 and MRR of 0.20; one that finds it at rank 1 
 time scores 0.50 and 0.50. Precision@k was rejected because most questions here have one
 or two correct passages, so precision is capped by k and mostly measures k.
 
-Reported per category, never as one number. The baseline aggregate of 0.71 decomposes
-into entity at 1.00 and vocabulary at 0.60, which point at opposite work.
+Reported per category, never as one number. The final aggregate of 0.64 recall@5
+decomposes into identifier at 0.75 and table at 0.29, which point at opposite work.
 
 A retriever is any function (query, k) -> ranked chunks, registered in a dict. Dense,
 BM25, rank fusion and reranking are then a few lines each and the comparison table comes
@@ -276,29 +276,39 @@ question by question rather than only compared on aggregates.
 Revisit when: the generation stage exists. Faithfulness and citation accuracy are not
 measurable by either of these.
 
-## BM25 and rank fusion: built, measured, removed from the pipeline
+## BM25: removed, then restored once the measurements were fixed
 
-Alternatives: keep hybrid retrieval; tune rank fusion further.
+Alternatives: dense only; rank fusion as the final ranker.
 
-BM25 alone scores 0.58 recall@5 against dense's 0.71. Four rank-fusion variants were
-measured (equal weights, shallow BM25 pool, dense weighted 3:1, and both) and none beat
-dense: every recall difference fell inside the ±0.05 noise band for a 45-question set,
-and all four lost on MRR by 0.03 to 0.11. The structural reason is that RRF has one dial
-and two jobs: weighting toward BM25 disorders dense's hits, and weighting toward dense
-buries the BM25 rescues it exists to provide.
+BM25 scores a chunk on the query words it contains, weighted by inverse document
+frequency, so a rare term dominates. "Poultry" appears in 4 of 1,587 chunks: BM25 ranks
+the allied-activities table that contains it 1st of 1,587 with a score of 15.97, and the
+four KCC variants' versions of that table take ranks 1 to 4. Dense retrieval does not
+find it at depth 50.
 
-Decisive result: with a cross-encoder reranker in place, reranking the dense pool and
-reranking the fused pool produce byte-identical metrics across all 45 questions. Both
-pools reach recall@50 of 0.96 and contain the same correct chunks, so once the reranker
-sees the pool, how the pool was assembled stops mattering.
+It was removed on 19 Dec and restored the same evening. Two measurement defects had each
+independently hidden its contribution.
 
-BM25 did work in isolation — it put the "poultry farming" question at rank 1 where dense
-missed it entirely in the top 50 — but that gain does not survive into the reranked
-pipeline. Removed from the live retrievers; `make_bm25`, `tokenize` and `make_rrf`
-remain in evals/harness.py with their results files as the record.
+First, page-level ground truth counted a neighbouring chunk on the same page as a hit, so
+the poultry question scored rank 1 while the table was absent from the results entirely.
 
-Revisit when: the corpus grows enough that dense recall@50 drops below about 0.90, at
-which point a wider candidate pool starts to matter again.
+Second, rank fusion weighted 3:1 toward dense made BM25-only candidates mathematically
+unable to enter the fused top 50: a dense chunk at rank 50 scores 3/(60+50) = 0.0273,
+while a BM25 chunk at rank 1 scores 1/(60+1) = 0.0164. The fused pool was dense's pool,
+which is why reranking it produced byte-identical metrics.
+
+Rank fusion was then dropped entirely rather than retuned. A reranker does its own
+ordering, so the generator's only job is coverage: dense top 50 and BM25 top 20 are
+unioned and deduped, and the cross-encoder scores all of them.
+
+Measured against reranking the dense pool alone: recall@5 0.60 to 0.64, recall@10 0.73 to
+0.78, recall@50 0.89 to 0.93, MRR 0.55 to 0.57. Four of six categories are identical to
+the decimal; the entire gain is in tables (recall@50 0.86 to 1.00, recall@5 0.14 to 0.29)
+and vocabulary (recall@50 0.80 to 0.90, recall@5 0.60 to 0.70). The vocabulary gain was
+not predicted — the reasoning had been that BM25 cannot help where the query shares no
+rare term with the answer, and it rescued the DICGC deposit-insurance question anyway.
+
+Revisit when: nothing pending. This is the shipped configuration.
 
 ## Reranking: cross-encoder over the top 50, ms-marco-MiniLM-L-6-v2
 
@@ -310,17 +320,45 @@ cross-encoder processes the pair jointly and is far more accurate, at one forwar
 per pair, which rules it out across 1,587 chunks. Hence two stages.
 
 Depth 50 returning 5, because reranking a top 5 reorders the set without changing it and
-cannot improve recall. At depth 50 the pool holds a correct passage for 43 of 45
-questions (recall@50 0.96), so the reranker's job is reaching deep and pulling up.
+cannot improve recall. The reranker's job is reaching deep and pulling up: the dense pool
+at depth 50 holds a correct passage for 0.89 of questions against 0.58 in the top 5.
 
-Measured: MRR 0.55 to 0.64, recall@10 0.78 to 0.82, recall@5 unchanged at 0.71. Per
-category the MRR gains land where the answer was found but badly ranked — spanning +0.26,
-table +0.22, numeric +0.15. Vocabulary lost 0.06, the only regression, which fits a model
-trained on web search queries meeting formal legal register.
+Measured against dense on the corrected ground truth: MRR 0.49 to 0.55, recall@10 0.64 to
+0.73, recall@5 0.58 to 0.60. The MRR gains land where the answer was found but badly
+ranked — spanning +0.26, numeric +0.20, table +0.03. Vocabulary lost 0.06, the only
+regression, which fits a model trained on web search queries meeting formal legal
+register.
 
 bge-reranker-base was tried on the expectation that a bge reranker would pair with bge
 embeddings and suit the domain. It scored 0.76 recall@10 and 0.60 MRR against MiniLM's
 0.82 and 0.64, while being roughly 3x slower and 1 GB larger. Kept the smaller model.
+Those figures predate the ground-truth correction and were not re-measured, but the gap 
+was wide.
 
 Revisit when: a reranker trained on legal or regulatory text is available, or query
 expansion closes the vocabulary gap that this one widens.
+
+## Ground truth pinned with an optional "contains" substring
+
+Alternatives: keep page-level ground truth; switch to chunk ids.
+
+Page-level ground truth counted any chunk from the right page as a hit, and 54 of roughly
+60 answer locations had more than one chunk covering the page. Reported recall was an
+upper bound by an unknown margin.
+
+Chunk ids were rejected because chunk size and splitting are tunable parameters, and
+index-based labels would be invalidated by every re-chunk. Instead an answer may carry an
+optional `contains` string, and a hit additionally requires that substring to appear in
+the matching chunk. It survives re-chunking while distinguishing chunks that share a page.
+
+Applied to 22 locations across 19 questions: the table questions, and specific-clause
+questions where a single number or phrase is the answer. The remaining locations are left
+unpinned because several chunks on those pages are legitimately relevant.
+
+Effect: reranked dense fell from 0.71/0.82/0.96/0.64 to 0.60/0.73/0.89/0.55
+(recall@5/@10/@50/MRR). Tables fell hardest, recall@5 from 0.43 to 0.14, because a table's
+page almost always holds prose chunks too. Identifier, spanning and vocabulary were
+unchanged to the decimal, since none of their answers were pinned — a useful check that
+the change did only what it was meant to.
+
+Revisit when: a category saturates and the unpinned locations start hiding movement.

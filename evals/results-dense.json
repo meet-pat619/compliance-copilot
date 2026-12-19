@@ -17,7 +17,7 @@
  {
   "id": "q004",
   "category": "numeric",
-  "rank": null
+  "rank": 12
  },
  {
   "id": "q005",
@@ -27,7 +27,7 @@
  {
   "id": "q006",
   "category": "table",
-  "rank": null
+  "rank": 46
  },
  {
   "id": "q007",
@@ -62,7 +62,7 @@
  {
   "id": "q014",
   "category": "vocabulary",
-  "rank": null
+  "rank": 17
  },
  {
   "id": "q015",
@@ -77,7 +77,7 @@
  {
   "id": "q017",
   "category": "vocabulary",
-  "rank": null
+  "rank": 15
  },
  {
   "id": "q018",
@@ -97,7 +97,7 @@
  {
   "id": "q021",
   "category": "identifier",
-  "rank": null
+  "rank": 17
  },
  {
   "id": "q022",
@@ -112,7 +112,7 @@
  {
   "id": "q024",
   "category": "identifier",
-  "rank": null
+  "rank": 33
  },
  {
   "id": "q025",
@@ -157,7 +157,7 @@
  {
   "id": "q033",
   "category": "table",
-  "rank": null
+  "rank": 15
  },
  {
   "id": "q034",
@@ -202,7 +202,7 @@
  {
   "id": "q042",
   "category": "spanning",
-  "rank": null
+  "rank": 12
  },
  {
   "id": "q043",

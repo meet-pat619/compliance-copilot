@@ -13,9 +13,10 @@ import re
 
 import numpy as np
 from rank_bm25 import BM25Okapi
-from sentence_transformers import SentenceTransformer
+from sentence_transformers import SentenceTransformer,CrossEncoder
 
 MODEL = "BAAI/bge-small-en-v1.5"
+RERANKER = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 
 
 # ---------------------------------------------------------------- data
@@ -104,7 +105,7 @@ def first_hit_rank(results, answers):
     return None
 
 
-def evaluate(search, golden, k=10):
+def evaluate(search, golden, k=50):      # was 10
     rows = []
     for q in golden:
         if q["category"] == "unanswerable":
@@ -115,7 +116,7 @@ def evaluate(search, golden, k=10):
     return rows
 
 
-def report(name, rows, ks=(5, 10)):
+def report(name, rows, ks=(5, 10, 50)):  # was (5, 10)
     def stats(subset):
         n = len(subset)
         s = {f"r@{k}": sum(1 for r in subset if r["rank"] and r["rank"] <= k) / n
@@ -144,28 +145,37 @@ def report(name, rows, ks=(5, 10)):
         print(f"not found in top {max(ks)}: {', '.join(missed)}")
     return s
 
+def make_reranker(base, model, depth=50, field="embed_text"):
+    """Take `depth` candidates from `base`, score each against the query
+    jointly, return them reordered."""
+    def search(query, k):
+        cands = base(query, depth)
+        scores = model.predict([(query, c.get(field, c["text"])) for c in cands])
+        order = np.argsort(-np.asarray(scores))
+        return [cands[i] for i in order[:k]]
+    return search
+
 
 # ---------------------------------------------------------------- main
 
 if __name__ == "__main__":
     chunks, vectors, golden = load()
     model = SentenceTransformer(MODEL)
+    reranker = CrossEncoder(RERANKER)
 
     dense = make_dense(model, vectors, chunks)
-    bm25 = make_bm25(chunks)
+
+    # BM25 and rank fusion were measured and removed: no configuration beat dense,
+    # and once reranking is applied, reranking the dense pool and the fused pool give
+    # identical metrics on all 45 questions (reproduced with two rerankers).
+    # See evals/results-bm25.json and evals/results-hybrid*.json.
+    #   bm25 = make_bm25(chunks)
+    #   hybrid_w = make_rrf([dense, bm25], weights=[3, 1])
+
     retrievers = {
         "dense": dense,
-        "bm25": bm25,
-        "hybrid": make_rrf([dense, bm25]),
-        "hybrid-shallow": make_rrf([dense, bm25], depths=[50, 10]),
-        "hybrid-weighted": make_rrf([dense, bm25], weights=[3, 1]),
-        "hybrid-both": make_rrf([dense, bm25], depths=[50, 10], weights=[3, 1]),
+        "rerank-dense": make_reranker(dense, reranker),
     }
-    # retrievers = {
-    #     "dense": dense,
-    #     "bm25": bm25,
-    #     "hybrid": make_rrf([dense, bm25]),
-    # }
 
     summary = {}
     for name, search in retrievers.items():
@@ -175,6 +185,6 @@ if __name__ == "__main__":
             json.dump(rows, f, indent=1)
 
     print("\n=== comparison, ALL categories ===")
-    print(f"{'retriever':10} {'r@5':>6} {'r@10':>6} {'mrr':>6}")
+    print(f"{'retriever':14} {'r@5':>6} {'r@10':>6} {'r@50':>6} {'mrr':>6}")
     for name, s in summary.items():
-        print(f"{name:10} {s['r@5']:6.2f} {s['r@10']:6.2f} {s['mrr']:6.2f}")
+        print(f"{name:14} {s['r@5']:6.2f} {s['r@10']:6.2f} {s['r@50']:6.2f} {s['mrr']:6.2f}")

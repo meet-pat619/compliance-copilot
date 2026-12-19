@@ -275,3 +275,52 @@ question by question rather than only compared on aggregates.
 
 Revisit when: the generation stage exists. Faithfulness and citation accuracy are not
 measurable by either of these.
+
+## BM25 and rank fusion: built, measured, removed from the pipeline
+
+Alternatives: keep hybrid retrieval; tune rank fusion further.
+
+BM25 alone scores 0.58 recall@5 against dense's 0.71. Four rank-fusion variants were
+measured (equal weights, shallow BM25 pool, dense weighted 3:1, and both) and none beat
+dense: every recall difference fell inside the ±0.05 noise band for a 45-question set,
+and all four lost on MRR by 0.03 to 0.11. The structural reason is that RRF has one dial
+and two jobs: weighting toward BM25 disorders dense's hits, and weighting toward dense
+buries the BM25 rescues it exists to provide.
+
+Decisive result: with a cross-encoder reranker in place, reranking the dense pool and
+reranking the fused pool produce byte-identical metrics across all 45 questions. Both
+pools reach recall@50 of 0.96 and contain the same correct chunks, so once the reranker
+sees the pool, how the pool was assembled stops mattering.
+
+BM25 did work in isolation — it put the "poultry farming" question at rank 1 where dense
+missed it entirely in the top 50 — but that gain does not survive into the reranked
+pipeline. Removed from the live retrievers; `make_bm25`, `tokenize` and `make_rrf`
+remain in evals/harness.py with their results files as the record.
+
+Revisit when: the corpus grows enough that dense recall@50 drops below about 0.90, at
+which point a wider candidate pool starts to matter again.
+
+## Reranking: cross-encoder over the top 50, ms-marco-MiniLM-L-6-v2
+
+Alternatives: no reranker; BAAI/bge-reranker-base; reranking a shallower pool.
+
+A bi-encoder embeds query and passage independently, so passage vectors precompute and
+search is one matrix multiply, but the comparison never sees the specific query. A
+cross-encoder processes the pair jointly and is far more accurate, at one forward pass
+per pair, which rules it out across 1,587 chunks. Hence two stages.
+
+Depth 50 returning 5, because reranking a top 5 reorders the set without changing it and
+cannot improve recall. At depth 50 the pool holds a correct passage for 43 of 45
+questions (recall@50 0.96), so the reranker's job is reaching deep and pulling up.
+
+Measured: MRR 0.55 to 0.64, recall@10 0.78 to 0.82, recall@5 unchanged at 0.71. Per
+category the MRR gains land where the answer was found but badly ranked — spanning +0.26,
+table +0.22, numeric +0.15. Vocabulary lost 0.06, the only regression, which fits a model
+trained on web search queries meeting formal legal register.
+
+bge-reranker-base was tried on the expectation that a bge reranker would pair with bge
+embeddings and suit the domain. It scored 0.76 recall@10 and 0.60 MRR against MiniLM's
+0.82 and 0.64, while being roughly 3x slower and 1 GB larger. Kept the smaller model.
+
+Revisit when: a reranker trained on legal or regulatory text is available, or query
+expansion closes the vocabulary gap that this one widens.

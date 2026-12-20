@@ -131,20 +131,12 @@ def render(ans, passages, problems):
 
 
 if __name__ == "__main__":
-    import sys
-    sys.path.insert(0, "evals")
-    from harness import load, make_dense, make_reranker, MODEL, RERANKER
-    from sentence_transformers import SentenceTransformer, CrossEncoder
+    from app.retrieval import build_search
 
-    chunks, vectors, golden = load()
-    search = make_reranker(make_dense(SentenceTransformer(MODEL), vectors, chunks),
-                           CrossEncoder(RERANKER))
+    search = build_search()
 
     for q in ["who actually handles compliance work day to day in a bank?",
               "is poultry farming an allowed use of a Kisan Credit Card?",
               "what are SEBI's disclosure requirements for mutual funds?"]:
         print(f"\n=== {q}")
-        for i, p in enumerate(search(q, 5), 1):
-            print(f"  [{i}] {p['filename']} p{p['page']} [{p['type']}] "
-                  f"{' '.join(p['text'].split())[:90]}")
         render(*answer_question(q, search))

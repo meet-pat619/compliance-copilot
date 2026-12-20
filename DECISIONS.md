@@ -362,3 +362,58 @@ unchanged to the decimal, since none of their answers were pinned — a useful c
 the change did only what it was meant to.
 
 Revisit when: a category saturates and the unpinned locations start hiding movement.
+
+## Generation: answers cite passage numbers, with verbatim quote checks
+
+Alternatives: free prose with sources listed afterwards; letting the model write
+filenames; relying on a provider's native JSON mode.
+
+Passages are presented as numbered items and the schema accepts an integer, so a citation
+can only point at something actually retrieved. Allowing the model to write a filename
+would let it name a document that was never in context; with indices that class of
+hallucination is impossible by construction, and the index is resolved to a real document
+and page afterwards.
+
+Every citation also carries a quote, checked as a whitespace-normalised substring of the
+passage it names. This is the step that turns "trust the model" into "verify the model",
+and fabricated evidence fails before the answer is returned.
+
+Pydantic validates the shape and a failure is retried once with the specific problem named.
+Validation was chosen over a provider's JSON mode so the pipeline runs against any
+OpenAI-compatible endpoint; the provider feature is then an optimisation, not a dependency.
+Plus temperature 0, and an `answerable` flag so the model declines rather than answering
+from the nearest irrelevant passage, which is what the five unanswerable golden questions
+test.
+
+Model: GPT OSS 120B on Groq. Chosen on throughput, not price — a generation pass over the
+golden set costs around two cents on a small paid model, so cost was never the constraint,
+but Groq returns in well under a second, which decides whether prompt iteration happens at
+all. OpenAI-compatible, so only the base URL differs.
+
+Known limitation, measured: quote verification proves a quote is real, not that it supports
+the claim. Asked whether poultry farming qualifies under the KCC scheme, the model cited
+"(8) Investment requirements for agriculture and allied activities" — verbatim, right page,
+and not evidence for poultry. Adding a rule to cite the most specific passage rather than a
+general clause stopped the inference, and the model then refused, which was correct because
+retrieval had not supplied the table.
+
+Revisit when: faithfulness scoring exists. Citation verification cannot cover this and no
+amount of prompt work will.
+
+## Retrieval lives in app/, not in the eval harness
+
+Alternatives: leave it in evals/harness.py and import it with a sys.path insertion.
+
+`load`, `make_dense` and `make_reranker` were written inside the harness because the
+harness came first. That left the application importing its core from the test folder
+through a runtime path insertion that static analysis cannot resolve, and FastAPI would
+have had to repeat the trick.
+
+Retrieval is the product; the harness is one consumer of it. `app/retrieval.py` now holds
+data loading, the retrievers, and a `build_search()` that assembles the shipped
+configuration in one call. `evals/harness.py` keeps scoring and reporting only. Paths
+resolve from a ROOT derived from the module's own location rather than the working
+directory, so scripts behave the same wherever they are run from, and both entry points
+run as `python -m`.
+
+Revisit when: nothing pending.

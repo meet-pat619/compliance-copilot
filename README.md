@@ -7,23 +7,7 @@ in RBI Master Directions with a citation you can open and check.
 
 ## Example
 
-```
-POST /ask  {"question": "is poultry farming an allowed use of a Kisan Credit Card?"}
-```
-
-```json
-{
-  "answerable": true,
-  "answer": "Yes. Poultry farming is permitted under the Kisan Credit Card as an allied
-             activity under Animal Husbandry, which includes rearing of poultry birds.",
-  "citations": [{
-    "title": "RBI [Commercial Banks - Kisan Credit Card (KCC) Scheme] Directions, 2026",
-    "page": 4,
-    "quote": "Animal Husbandry | Rearing of dairy animals / poultry birds / ..."
-  }],
-  "unverified": []
-}
-```
+![/ask returning a grounded answer with a verified citation](/api-example.png)
 
 The model cites passage *numbers*, never filenames, so it cannot name a document that
 wasn't retrieved. Every quote is verified verbatim against its source; `unverified` lists

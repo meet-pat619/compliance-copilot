@@ -103,7 +103,7 @@ def answer_question(question, search, k=5, retries=1):
     for _ in range(retries + 1):
         raw = call_llm(user)
         try:
-            ans = Answer.model_validate_json(raw)
+            ans = Answer.model_validate_json(raw) # type: ignore
         except ValidationError as e:
             user += f"\n\nYour previous reply was not valid JSON for the schema: {e}"
             problems = ["invalid json"]

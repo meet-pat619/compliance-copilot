@@ -417,3 +417,31 @@ directory, so scripts behave the same wherever they are run from, and both entry
 run as `python -m`.
 
 Revisit when: nothing pending.
+
+## HTTP API: FastAPI, models loaded once, blocking handlers in a threadpool
+
+Alternatives: a CLI only; async handlers; loading models inside the request.
+
+Two endpoints, serving different jobs. `/search` returns ranked passages with no LLM
+call — fast, free, and the surface used to tell a retrieval failure from a generation
+failure. `/ask` runs the full pipeline and returns the answer, citations resolved to
+document and page, and the list of citations that failed verification.
+
+Exposing those failures in the response was deliberate. A caller can see whether the
+evidence checked out rather than assuming it; an empty `unverified` list is a claim the
+API is making about itself.
+
+Models load in the `lifespan` handler and live in module state. Constructing a
+SentenceTransformer, a CrossEncoder and a BM25 index inside the request handler would add
+roughly fifteen seconds to every call.
+
+Handlers are plain `def`, not `async def`. Retrieval and reranking are CPU-bound and block
+for a second or more, and a blocking call inside an async handler stalls the event loop and
+serialises every other request. FastAPI runs a `def` handler in a threadpool instead.
+
+Measured: 2,457 ms end to end for a reranked, generated, verified answer. Most of it is
+70 cross-encoder forward passes on CPU plus the Groq round trip; `/search` alone is a
+fraction of that.
+
+Revisit when: concurrency matters. The threadpool is bounded and the cross-encoder is the
+bottleneck, so batching or a GPU would be the first moves.

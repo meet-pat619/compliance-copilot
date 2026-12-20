@@ -31,15 +31,30 @@ any that failed. Questions the corpus doesn't cover return `answerable: false`.
 
 ## How it works
 
-```
-30 PDFs ─► PyMuPDF prose + pdfplumber tables, in reading order
-        ─► recursive chunking on clause boundaries (1,000 / 150 overlap)
-        ─► 1,587 chunks, each carrying title, chapter, section, page
+```mermaid
+flowchart TB
+    subgraph ingest["Ingestion — offline, run once"]
+        direction LR
+        PDF["30 RBI PDFs<br/>624 pages"] --> PARSE["Parse<br/>PyMuPDF prose<br/>pdfplumber tables"]
+        PARSE --> CHUNK["Chunk<br/>clause boundaries<br/>1,587 chunks"]
+        CHUNK --> EMBED["Embed<br/>bge-small-en-v1.5<br/>384 dims, local"]
+    end
 
-query ─┬─► bge-small-en-v1.5, top 50 ─┐
-       └─► BM25, top 20 ──────────────┴─► union ─► cross-encoder ─► top 5
-                                                  ─► GPT OSS 120B (Groq)
-                                                  ─► JSON, quotes verified
+    subgraph query["Query — per request"]
+        direction LR
+        Q["Question"] --> DENSE["Dense<br/>top 50"]
+        Q --> BM["BM25<br/>top 20"]
+        DENSE --> UNION["Union<br/>deduped"]
+        BM --> UNION
+        UNION --> RERANK["Cross-encoder<br/>rerank to top 5"]
+        RERANK --> LLM["GPT OSS 120B<br/>via Groq"]
+        LLM --> CHECK{"Quotes verbatim?"}
+        CHECK -->|yes| OUT["Answer + citations"]
+        CHECK -->|no, retry once| LLM
+    end
+
+    EMBED -.-> DENSE
+    CHUNK -.-> BM
 ```
 
 ## Results

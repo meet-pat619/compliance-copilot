@@ -125,6 +125,8 @@ def render(ans, passages, problems):
         return
     print(ans.answer, "\n")
     for n, c in enumerate(ans.citations, 1):
+        if not 1 <= c.passage <= len(passages):
+            continue
         p = passages[c.passage - 1]
         print(f"  [{n}] {p['title']}, page {p['page']}")
         print(f"      \"{c.quote[:120]}\"")

@@ -125,6 +125,12 @@ def ask(req: SearchRequest):
     citations = []
     if ans and ans.answerable:
         for c in ans.citations:
+            # A bad passage number survives only if the retry also failed, and
+            # verify() has already reported it in `problems`. Skip it: passage 0
+            # would otherwise index passages[-1] and silently cite the wrong
+            # document, and anything above len(passages) would raise a 500.
+            if not 1 <= c.passage <= len(passages):
+                continue
             p = passages[c.passage - 1]
             citations.append(CitationOut(filename=p["filename"], title=p["title"],
                                          page=p["page"], quote=c.quote))

@@ -40,6 +40,12 @@ def load_vectors(path=None):
 
 def make_dense(model, vectors, chunks):
     """Cosine similarity. Vectors are unit length, so this is a dot product."""
+    # Row i of the vectors must be chunk i. If chunk.py was re-run without
+    # embed.py, every dense result would silently point at the wrong chunk.
+    if len(vectors) != len(chunks):
+        raise RuntimeError(
+            f"embeddings.npy has {len(vectors)} rows but chunks.jsonl has "
+            f"{len(chunks)} chunks; re-run `python -m ingest.embed`")
     def search(query, k):
         q = model.encode([query], normalize_embeddings=True)[0]
         return [chunks[i] for i in np.argsort(-(vectors @ q))[:k]]

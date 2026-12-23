@@ -3,7 +3,7 @@
 Ask a question about Indian banking regulation in plain English, get an answer grounded
 in RBI Master Directions with a citation you can open and check.
 
-30 documents · 624 pages · 1,587 chunks · measured against a 50-question evaluation set.
+30 documents · 624 pages · 1,521 chunks · measured against a 50-question evaluation set.
 
 ## Example
 
@@ -20,7 +20,7 @@ flowchart TB
     subgraph ingest["Ingestion — offline, run once"]
         direction LR
         PDF["30 RBI PDFs<br/>624 pages"] --> PARSE["Parse<br/>PyMuPDF prose<br/>pdfplumber tables"]
-        PARSE --> CHUNK["Chunk<br/>clause boundaries<br/>1,587 chunks"]
+        PARSE --> CHUNK["Chunk<br/>clause boundaries<br/>1,521 chunks"]
         CHUNK --> EMBED["Embed<br/>bge-small-en-v1.5<br/>384 dims, local"]
     end
 
@@ -75,7 +75,7 @@ reported numbers and hiding the same component. Correcting them dropped recall@5
 - Tables reach the top 5 for two of seven table questions.
 - Three questions are unreachable at depth 50; all need the query rewritten, not the
   index improved.
-- No persistence layer. 1,587 vectors search in milliseconds in numpy, so pgvector
+- No persistence layer. 1,521 vectors search in milliseconds in numpy, so pgvector
   would not have moved a metric — cut deliberately, see DECISIONS.md.
 
 ## Running it

@@ -13,13 +13,26 @@ from dotenv import load_dotenv
 from openai import OpenAI
 from pydantic import BaseModel, Field, ValidationError
 
-# Groq speaks the OpenAI API, so the same client works against its base URL.
 load_dotenv()
 LLM = os.environ.get("LLM_MODEL", "openai/gpt-oss-120b")
-_client = OpenAI(
-    api_key=os.environ["GROQ_API_KEY"],
-    base_url="https://api.groq.com/openai/v1",
-)
+_client = None
+
+
+class GenerationError(RuntimeError):
+    """The answer could not be generated: no API key, or no valid reply."""
+
+
+def client():
+    """Created on first use, not at import, so retrieval (and /search) works
+    without an API key and a missing key surfaces as a request error."""
+    global _client
+    if _client is None:
+        key = os.environ.get("GROQ_API_KEY")
+        if not key:
+            raise GenerationError("GROQ_API_KEY is not set; add it to .env")
+        # Groq speaks the OpenAI API, so the same client works against its base URL.
+        _client = OpenAI(api_key=key, base_url="https://api.groq.com/openai/v1")
+    return _client
 
 SYSTEM = """You answer questions about Indian banking regulation using ONLY the
 numbered passages provided.
@@ -84,36 +97,44 @@ def verify(ans, passages):
 
 
 def call_llm(user):
-    r = _client.chat.completions.create(
+    r = client().chat.completions.create(
         model=LLM,
         messages=[{"role": "system", "content": SYSTEM},
                   {"role": "user", "content": user}],
         temperature=0,
         response_format={"type": "json_object"},
     )
-    return r.choices[0].message.content
+    return r.choices[0].message.content or ""
 
 
 def answer_question(question, search, k=5, retries=1):
-    """Retrieve, generate, verify. Returns (answer, passages, problems)."""
+    """Retrieve, generate, verify. Returns (answer, passages, problems).
+
+    `problems` always describes the answer that is returned. If no attempt
+    produced valid JSON there is no answer to return, so this raises
+    GenerationError rather than reporting "not answerable".
+    """
     passages = search(question, k)
     user = format_passages(question, passages)
-    ans, problems = None, ["no reply"]
+    ans, problems = None, []
 
     for _ in range(retries + 1):
         raw = call_llm(user)
         try:
-            ans = Answer.model_validate_json(raw) # type: ignore
+            new = Answer.model_validate_json(raw)  # type: ignore
         except ValidationError as e:
+            # Keep the last valid answer and its own problems; a broken retry
+            # must not overwrite them.
             user += f"\n\nYour previous reply was not valid JSON for the schema: {e}"
-            problems = ["invalid json"]
             continue
-        problems = verify(ans, passages)
+        ans, problems = new, verify(new, passages)
         if not problems:
             return ans, passages, []
         user += "\n\nYour previous reply had these problems, fix them: " \
                 + "; ".join(problems)
 
+    if ans is None:
+        raise GenerationError(f"no valid JSON reply in {retries + 1} attempts")
     return ans, passages, problems
 
 
@@ -141,4 +162,7 @@ if __name__ == "__main__":
               "is poultry farming an allowed use of a Kisan Credit Card?",
               "what are SEBI's disclosure requirements for mutual funds?"]:
         print(f"\n=== {q}")
-        render(*answer_question(q, search))
+        try:
+            render(*answer_question(q, search))
+        except GenerationError as e:
+            print("GENERATION FAILED:", e)

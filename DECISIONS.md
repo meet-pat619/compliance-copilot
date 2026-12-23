@@ -445,3 +445,19 @@ fraction of that.
 
 Revisit when: concurrency matters. The threadpool is bounded and the cross-encoder is the
 bottleneck, so batching or a GPU would be the first moves.
+
+## Cap the heading carry in the chunker (Dec 23)
+
+The "never leave a heading dangling" rule treats any short piece without closing
+punctuation as a heading. Lists of old circulars ("33. FMRD.DIRD.06/... dated March
+20, 2015") end in a year, so every line qualified: the rule carried ~900 characters
+forward 73 times and emitted 66 one-line chunks. At the word level it is worse: a
+2,600-character run with no full stop became 278 chunks of ~7 characters.
+
+Capped the carry at 200 characters. Real headings and clause numbers carry under
+200, so they still move. 1,587 chunks → 1,521, all 66 removed from one file. No
+golden answer chunk changed.
+
+Result: no question's rank changed in any configuration. recall@5 0.64, recall@10
+0.78, recall@50 0.93, MRR 0.57, as before. A correctness fix, not a performance one:
+the fragments never outranked a correct answer on this golden set.

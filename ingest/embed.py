@@ -21,7 +21,7 @@ def embed_chunks(model, chunks):
 
 def search(query, model, vectors, chunks, k=5):
     q = model.encode([query], normalize_embeddings=True)[0]
-    scores = vectors @ q                      # one matrix multiply, all 1,587 at once
+    scores = vectors @ q                      # one matrix multiply, all 1,521 at once
     for i in np.argsort(-scores)[:k]:
         c = chunks[i]
         print(f"  {scores[i]:.3f}  {c['filename']} p{c['page']} [{c['type']}]")

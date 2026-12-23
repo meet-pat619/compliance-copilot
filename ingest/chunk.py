@@ -94,6 +94,7 @@ def is_heading(piece):
     return 0 < len(t) < 100 and t[-1] not in '.:;)\u2019\u201d"'
 
 SEPARATORS = ["\n\n", ". ", " "]       # clause, sentence, word: tried in this order
+MAX_CARRY = 200                        # longest heading run moved to the next chunk
 CHAPTER = re.compile(r"^Chapter\s+[IVXL]+\b")
 SECTION = re.compile(r"^[A-Z]\.\s+[A-Z]")
 
@@ -114,8 +115,14 @@ def split_text(text, size, seps=SEPARATORS):
     chunks, cur = [], []
     for p in pieces:                                     # merge small pieces up to `size`
         if cur and sum(len(x) for x in cur) + len(p) > size:
-            carry = []
-            while len(cur) > 1 and is_heading(cur[-1]):  # never leave a heading dangling
+            # Never leave a heading or clause number dangling at the end of a chunk:
+            # move it to the start of the next. Capped, because a run of lines with
+            # no closing punctuation (a list of circulars, or words at the word
+            # level) all look like headings, and carrying them shreds the text.
+            carry, carried = [], 0
+            while (len(cur) > 1 and is_heading(cur[-1])
+                   and carried + len(cur[-1]) <= MAX_CARRY):
+                carried += len(cur[-1])
                 carry.insert(0, cur.pop())
             chunks.append("".join(cur))
             cur = carry

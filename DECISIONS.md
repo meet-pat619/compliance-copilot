@@ -286,7 +286,7 @@ the allied-activities table that contains it 1st of 1,587 with a score of 15.97,
 four KCC variants' versions of that table take ranks 1 to 4. Dense retrieval does not
 find it at depth 50.
 
-It was removed on 19 Dec and restored the same evening. Two measurement defects had each
+It was removed and restored the same day. Two measurement defects had each
 independently hidden its contribution.
 
 First, page-level ground truth counted a neighbouring chunk on the same page as a hit, so
@@ -446,7 +446,7 @@ fraction of that.
 Revisit when: concurrency matters. The threadpool is bounded and the cross-encoder is the
 bottleneck, so batching or a GPU would be the first moves.
 
-## Cap the heading carry in the chunker (Dec 23)
+## Cap the heading carry in the chunker
 
 The "never leave a heading dangling" rule treats any short piece without closing
 punctuation as a heading. Lists of old circulars ("33. FMRD.DIRD.06/... dated March

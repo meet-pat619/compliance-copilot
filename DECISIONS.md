@@ -164,8 +164,14 @@ header row.
 `bge-small-en-v1.5` reads about 512 tokens and silently ignores the rest, so the largest
 table (3,519 characters, roughly 900 tokens) would have had about 40 percent of its rows
 invisible to search with no error raised. Splitting mid-row would strand cells with no
-column names, hence the repeated header. After this, estimated token lengths across all
-1,587 chunks are median 194 and maximum 375, and none exceed the model's window.
+column names, hence the repeated header.
+
+Counted with the model's own tokenizer (`count_tokens.py`), the 1,521 chunks have a median
+of 198 tokens and a maximum of 664, and 14 still exceed the limit. All 14 are tables. This
+entry used to say none did, because it estimated 4 characters per token, and codes and
+numbers use more. The ends of those 14 tables are missing from their vectors, but the LLM
+still sees the full text if the chunk is retrieved. Not fixed yet: the fix is to split
+tables by token count instead of characters. The effect on retrieval is not measured.
 
 Revisit when: a table's header itself is multi-row, which this splitter treats as a single
 header line plus a first data row.

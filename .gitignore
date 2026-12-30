@@ -6,4 +6,5 @@ __pycache__/
 *.log
 data/parsed.jsonl
 data/chunks.jsonl
-data/embeddings.npyClaude outputs/
+data/embeddings.npy
+Claude outputs/
